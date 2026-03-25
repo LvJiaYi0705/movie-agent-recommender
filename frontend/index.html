@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>AI 电影推荐平台</title>
+    <link href="https://cdn.staticfile.org/twitter-bootstrap/5.1.1/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #141414; color: white; }
+        .movie-card { transition: transform 0.3s; background-color: #222; border: none; cursor: pointer; }
+        .movie-card:hover { transform: scale(1.05); z-index: 10; }
+        .card-title { font-size: 0.9rem; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rating { position: absolute; top: 10px; right: 10px; background-color: #f5c518; color: black; font-weight: bold; padding: 2px 6px; border-radius: 4px; }
+        .ai-recommend-card { border: 1px solid #00e5ff !important; box-shadow: 0 0 15px rgba(0, 229, 255, 0.3); }
+        .agent-chat-box { height: 180px; overflow-y: auto; background: #121218; border: 1px solid #303040; border-radius: 8px; padding: 10px; }
+        .agent-msg { font-size: 0.9rem; margin-bottom: 8px; }
+        .agent-msg.user { color: #ffd166; }
+        .agent-msg.bot { color: #8ecae6; }
+        .reason-line { display: block; color: #88d498; margin-top: 4px; font-size: 0.75rem; line-height: 1.25; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-dark bg-dark mb-4 shadow">
+        <div class="container">
+            <a class="navbar-brand text-info fw-bold" href="#"> AI 智能推荐系统 </a>
+            <div class="d-flex w-50">
+                <input class="form-control me-2" type="text" id="search-input" placeholder="输入电影、导演...">
+                <button class="btn btn-outline-info text-nowrap" onclick="performSearch()">全局搜索</button>
+            </div>
+            <div class="d-flex align-items-center">
+                <span id="current-user" class="text-info me-3">未登录</span>
+                <button class="btn btn-sm btn-outline-light me-2" onclick="showAuthPanel()">登录/注册</button>
+                <button class="btn btn-sm btn-outline-warning" onclick="logout()">退出</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div id="auth-panel" class="p-3 mb-4 rounded" style="background-color: #1e1e24; display: none;">
+            <h5 class="text-info mb-3">👤 用户系统</h5>
+            <div class="row g-2">
+                <div class="col-md-3">
+                    <input type="text" id="auth-username" class="form-control" placeholder="用户名 (>=3位)">
+                </div>
+                <div class="col-md-3">
+                    <input type="password" id="auth-password" class="form-control" placeholder="密码 (>=6位)">
+                </div>
+                <div class="col-md-4">
+                    <input type="text" id="auth-genres" class="form-control" placeholder="偏好类型，逗号分隔：科幻,动作,悬疑">
+                </div>
+                <div class="col-md-2 d-flex">
+                    <button class="btn btn-success me-2 w-50" onclick="register()">注册</button>
+                    <button class="btn btn-primary w-50" onclick="login()">登录</button>
+                </div>
+            </div>
+            <small class="text-muted">提示：不同用户填写不同偏好类型，就会得到不同推荐。</small>
+        </div>
+
+        <div class="p-4 mb-5 rounded" style="background-color: #1e1e24;">
+            <h4 class="text-info mb-3">✨ AI 智能推荐引擎</h4>
+            <div class="d-flex mb-3">
+                <input type="text" id="ai-input" class="form-control me-2 w-25" placeholder="输入一部你喜欢的电影名 (如: 星际穿越)">
+                <button class="btn btn-info text-nowrap" onclick="getAIRecommendations()">探索相似口味</button>
+            </div>
+            <div class="row" id="ai-grid">
+                <p class="text-muted">告诉 AI 你喜欢什么，它会通过特征矩阵为你推理...</p>
+            </div>
+        </div>
+
+        <div class="p-4 mb-5 rounded" style="background-color: #1e1e24;">
+            <h4 class="text-info mb-3">🤖 对话式电影顾问 Agent</h4>
+            <div id="agent-chat-log" class="agent-chat-box mb-3">
+                <div class="agent-msg bot">电影顾问已就绪。你可以说：“推荐几部诺兰风格电影”。</div>
+            </div>
+            <div class="d-flex mb-2">
+                <input type="text" id="agent-input" class="form-control me-2" placeholder="输入自然语言需求...">
+                <button class="btn btn-outline-info text-nowrap" onclick="sendAgentMessage()">发送</button>
+            </div>
+            <div class="row" id="agent-grid"></div>
+        </div>
+
+        <h3 id="main-title" class="mb-4 border-bottom border-secondary pb-2">🔥 热门电影池</h3>
+        <div class="row" id="movie-grid"></div>
+
+        <div class="p-4 mt-5 mb-5 rounded" style="background-color: #1e1e24;">
+            <h4 class="text-warning mb-3">🎯 我的个性化推荐</h4>
+            <div class="d-flex mb-3">
+                <button class="btn btn-warning text-nowrap" onclick="getPersonalizedRecommendations()">获取我的推荐</button>
+            </div>
+            <div class="row" id="personal-grid">
+                <p class="text-muted">登录后点击按钮，系统会按你的偏好类型推荐。</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://127.0.0.1:5000';
+        const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
+        let CURRENT_USER = null;
+
+        function saveUser(user) {
+            CURRENT_USER = user;
+            localStorage.setItem('movie_user', JSON.stringify(user));
+            document.getElementById('current-user').innerText = `当前用户：${user.username}`;
+        }
+
+        function loadUser() {
+            const raw = localStorage.getItem('movie_user');
+            if (!raw) return;
+            try {
+                const user = JSON.parse(raw);
+                if (user && user.id) {
+                    CURRENT_USER = user;
+                    document.getElementById('current-user').innerText = `当前用户：${user.username}`;
+                }
+            } catch (e) {}
+        }
+
+        function logout() {
+            CURRENT_USER = null;
+            localStorage.removeItem('movie_user');
+            document.getElementById('current-user').innerText = '未登录';
+            document.getElementById('personal-grid').innerHTML = '<p class="text-muted">你已退出登录。</p>';
+        }
+
+        function showAuthPanel() {
+            const panel = document.getElementById('auth-panel');
+            panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function showMovieDetail(movieId) {
+            if (!movieId) return;
+            window.location.href = `movie_detail.html?id=${encodeURIComponent(movieId)}`;
+        }
+
+        function renderCards(dataList, containerId, extraClass = '', subtitleKey = 'release_date') {
+            const grid = document.getElementById(containerId);
+            grid.innerHTML = '';
+            if(dataList.length === 0) { grid.innerHTML = '<p>暂无数据</p>'; return; }
+
+            dataList.forEach(movie => {
+                const posterUrl = movie.poster_path ? TMDB_IMAGE_BASE + movie.poster_path : 'https://via.placeholder.com/500x750?text=No+Poster';
+                const score = Number(movie.vote_average);
+                const scoreText = Number.isFinite(score) ? score.toFixed(1) : 'N/A';
+                const titleText = movie.title || '未知片名';
+                const subtitleText = movie[subtitleKey] || '未知';
+                grid.innerHTML += `
+                    <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-4">
+                        <div class="card movie-card h-100 text-white ${extraClass}" onclick="showMovieDetail(${movie.id})">
+                            <span class="rating">${scoreText}</span>
+                            <img src="${posterUrl}" class="card-img-top" alt="${titleText}">
+                            <div class="card-body p-2">
+                                <h6 class="card-title mb-1" title="${titleText}">${titleText}</h6>
+                                <small class="text-muted">${subtitleText}</small>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function renderPersonalizedCards(dataList, reasons = {}) {
+            const grid = document.getElementById('personal-grid');
+            grid.innerHTML = '';
+            if(!dataList || dataList.length === 0) {
+                grid.innerHTML = '<p>暂无数据</p>';
+                return;
+            }
+            dataList.forEach(movie => {
+                const posterUrl = movie.poster_path ? TMDB_IMAGE_BASE + movie.poster_path : 'https://via.placeholder.com/500x750?text=No+Poster';
+                const score = Number(movie.vote_average);
+                const scoreText = Number.isFinite(score) ? score.toFixed(1) : 'N/A';
+                const titleText = movie.title || '未知片名';
+                const reasonText = reasons[String(movie.id)] || '与你近期兴趣相关';
+                grid.innerHTML += `
+                    <div class="col-xl-2 col-lg-3 col-md-4 col-sm-6 mb-4">
+                        <div class="card movie-card h-100 text-white ai-recommend-card" onclick="showMovieDetail(${movie.id})">
+                            <span class="rating">${scoreText}</span>
+                            <img src="${posterUrl}" class="card-img-top" alt="${titleText}">
+                            <div class="card-body p-2">
+                                <h6 class="card-title mb-1" title="${titleText}">${titleText}</h6>
+                                <small class="text-muted">${movie.director || '未知导演'}</small>
+                                <small class="reason-line">${reasonText}</small>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function appendAgentMessage(role, text) {
+            const box = document.getElementById('agent-chat-log');
+            const node = document.createElement('div');
+            node.className = `agent-msg ${role}`;
+            node.textContent = `${role === 'user' ? '你' : 'Agent'}：${text}`;
+            box.appendChild(node);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function fetchPopular() {
+            const res = await fetch(`${API_BASE_URL}/api/movies`);
+            const result = await res.json();
+            renderCards(result.data, 'movie-grid');
+        }
+
+        async function performSearch() {
+            const keyword = document.getElementById('search-input').value.trim();
+            if(!keyword) return;
+            document.getElementById('main-title').innerText = `🔍 "${keyword}" 的搜索结果`;
+            const res = await fetch(`${API_BASE_URL}/api/search?keyword=${encodeURIComponent(keyword)}`);
+            const result = await res.json();
+            renderCards(result.data, 'movie-grid');
+        }
+
+        async function getAIRecommendations() {
+            const title = document.getElementById('ai-input').value.trim();
+            if(!title) return;
+            document.getElementById('ai-grid').innerHTML = '<div class="spinner-border text-info" role="status"></div>';
+            try {
+                const res = await fetch(`${API_BASE_URL}/api/recommend/content?title=${encodeURIComponent(title)}`);
+                const result = await res.json();
+
+                if(result.code === 200) {
+                    renderCards(result.data || [], 'ai-grid', 'ai-recommend-card', 'director');
+                } else {
+                    document.getElementById('ai-grid').innerHTML = `<p class="text-danger">${result.msg || '推荐失败'}</p>`;
+                }
+            } catch (e) {
+                document.getElementById('ai-grid').innerHTML = '<p class="text-danger">推荐请求失败，请检查后端是否正常运行</p>';
+            }
+        }
+
+        async function register() {
+            const username = document.getElementById('auth-username').value.trim();
+            const password = document.getElementById('auth-password').value.trim();
+            const favorite_genres = document.getElementById('auth-genres').value.trim();
+            if (!username || !password) return alert('请填写用户名和密码');
+
+            const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ username, password, favorite_genres })
+            });
+            const result = await res.json();
+            if (result.code === 200) {
+                saveUser(result.data);
+                alert('注册成功，已自动登录');
+                getPersonalizedRecommendations();
+            } else {
+                alert(result.msg || '注册失败');
+            }
+        }
+
+        async function login() {
+            const username = document.getElementById('auth-username').value.trim();
+            const password = document.getElementById('auth-password').value.trim();
+            if (!username || !password) return alert('请填写用户名和密码');
+
+            const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ username, password })
+            });
+            const result = await res.json();
+            if (result.code === 200) {
+                saveUser(result.data);
+                alert('登录成功');
+                getPersonalizedRecommendations();
+            } else {
+                alert(result.msg || '登录失败');
+            }
+        }
+
+        async function getPersonalizedRecommendations() {
+            if (!CURRENT_USER || !CURRENT_USER.id) {
+                document.getElementById('personal-grid').innerHTML = '<p class="text-warning">请先登录，再获取个性化推荐。</p>';
+                return;
+            }
+            document.getElementById('personal-grid').innerHTML = '<div class="spinner-border text-warning" role="status"></div>';
+            try {
+                const res = await fetch(`${API_BASE_URL}/api/recommend/personalized?user_id=${CURRENT_USER.id}`);
+                const result = await res.json();
+                if (result.code === 200) {
+                    renderPersonalizedCards(result.data || [], result.reasons || {});
+                } else {
+                    document.getElementById('personal-grid').innerHTML = `<p class="text-danger">${result.msg || '个性化推荐失败'}</p>`;
+                }
+            } catch (e) {
+                document.getElementById('personal-grid').innerHTML = '<p class="text-danger">请求失败，请检查后端。</p>';
+            }
+        }
+
+        async function sendAgentMessage() {
+            const input = document.getElementById('agent-input');
+            const message = input.value.trim();
+            if (!message) return;
+            appendAgentMessage('user', message);
+            input.value = '';
+            document.getElementById('agent-grid').innerHTML = '<div class="spinner-border text-info" role="status"></div>';
+            try {
+                const res = await fetch(`${API_BASE_URL}/api/agent/chat`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ message, user_id: CURRENT_USER ? CURRENT_USER.id : null })
+                });
+                const result = await res.json();
+                if (result.code === 200) {
+                    const rewrite = result.data.query_rewrite;
+                    const rewriteHint = rewrite && rewrite.rewritten
+                        ? `（改写检索词：${rewrite.rewritten}）`
+                        : '';
+                    appendAgentMessage('bot', (result.data.reply || '已处理请求') + rewriteHint);
+                    renderCards(result.data.movies || [], 'agent-grid', 'ai-recommend-card', 'director');
+                } else {
+                    appendAgentMessage('bot', result.msg || '处理失败');
+                    document.getElementById('agent-grid').innerHTML = '';
+                }
+            } catch (e) {
+                appendAgentMessage('bot', '请求失败，请检查后端。');
+                document.getElementById('agent-grid').innerHTML = '';
+            }
+        }
+
+        window.onload = () => {
+            fetchPopular();
+            loadUser();
+            if (CURRENT_USER) getPersonalizedRecommendations();
+        };
+    </script>
+</body>
+</html>

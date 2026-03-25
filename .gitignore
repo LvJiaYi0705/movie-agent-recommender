@@ -1,0 +1,43 @@
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtualenv
+.venv/
+venv/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+Thumbs.db
+Desktop.ini
+
+# Logs / runtime artifacts
+*.log
+runs/
+traces/
+reports/
+
+# Data exports (keep datasets out of repo unless explicitly curated)
+data/
+*.csv
+*.parquet
+*.jsonl
+
+# Frontend artifacts (if you add bundlers later)
+node_modules/

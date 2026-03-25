@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>电影详情</title>
+    <link href="https://cdn.staticfile.org/twitter-bootstrap/5.1.1/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #141414; color: #fff; }
+        .box { background: #1e1e24; border: 1px solid #333; border-radius: 12px; padding: 16px; }
+        .detail-poster { width: 100%; max-width: 190px; border-radius: 8px; }
+        .detail-title { color: #00e5ff; font-size: 1.55rem; margin-bottom: 8px; }
+        .detail-meta { color: #bbb; margin-bottom: 6px; font-size: 0.92rem; }
+        .overview { color: #ddd; line-height: 1.7; white-space: pre-wrap; font-size: 0.94rem; margin-top: 8px; }
+        .star { font-size: 1.4rem; cursor: pointer; color: #666; margin-right: 4px; }
+        .star.active { color: #f5c518; }
+        .cast-item { text-align: center; }
+        .cast-item img { width: 100%; max-width: 72px; height: 72px; object-fit: cover; border-radius: 6px; margin: 0 auto 5px; display: block; }
+        .cast-name { font-size: 0.78rem; font-weight: 600; color: #fff; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cast-role { font-size: 0.68rem; color: #888; margin-top: 2px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .crew-line { font-size: 0.84rem; color: #ccc; margin-bottom: 5px; }
+        .crew-job { color: #00e5ff; margin-right: 6px; }
+        .section-title { font-size: 1.02rem; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3 class="text-info m-0">电影详情</h3>
+        <a class="btn btn-outline-info" href="index.html">返回首页</a>
+    </div>
+
+    <div id="detail-box" class="box">
+        <p class="text-muted m-0">加载中...</p>
+    </div>
+
+    <div id="credits-box" class="box mt-4">
+        <p id="credits-status" class="text-muted mb-3">演职员加载中...</p>
+        <div id="credits-inner" style="display:none;">
+            <h5 class="text-info section-title">幕后团队</h5>
+            <div id="crew-list"></div>
+            <h5 class="text-info section-title mt-3">演员表</h5>
+            <div class="row g-2" id="cast-grid"></div>
+            <p id="credits-msg" class="text-muted small mb-0 mt-2"></p>
+        </div>
+    </div>
+
+    <div class="box mt-4">
+        <h5 class="text-warning">给这部电影打分</h5>
+        <div id="star-wrap" class="mb-2">
+            <span class="star" data-v="1">★</span>
+            <span class="star" data-v="2">★</span>
+            <span class="star" data-v="3">★</span>
+            <span class="star" data-v="4">★</span>
+            <span class="star" data-v="5">★</span>
+        </div>
+        <button id="submit-rate" class="btn btn-warning btn-sm">提交评分</button>
+        <span id="rate-msg" class="ms-2 text-muted"></span>
+    </div>
+
+    <div class="box mt-4">
+        <h5 class="text-info">相似推荐</h5>
+        <div class="row" id="sim-grid"><p class="text-muted">加载中...</p></div>
+    </div>
+</div>
+
+<script>
+    const API_BASE_URL = 'http://127.0.0.1:5000';
+    const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/w500';
+    const TMDB_FACE_BASE = 'https://image.tmdb.org/t/p/w185';
+    const params = new URLSearchParams(window.location.search);
+    const movieId = Number(params.get('id'));
+    let currentMovie = null;
+    let currentRating = 0;
+
+    function getUser() {
+        try { return JSON.parse(localStorage.getItem('movie_user') || 'null'); }
+        catch { return null; }
+    }
+
+    function renderDetail(m) {
+        const poster = m.poster_path ? TMDB_IMAGE_BASE + m.poster_path : 'https://via.placeholder.com/500x750?text=No+Poster';
+        document.getElementById('detail-box').innerHTML = `
+            <div class="row g-3 align-items-start">
+                <div class="col-md-3 text-center text-md-start"><img src="${poster}" class="detail-poster" alt="${m.title || ''}"></div>
+                <div class="col-md-9">
+                    <h3 class="detail-title">${m.title || '未知片名'}</h3>
+                    <div class="detail-meta">导演: ${m.director || '未知'}</div>
+                    <div class="detail-meta">类型: ${m.genres || '未知'}</div>
+                    <div class="detail-meta">上映: ${m.release_date || '未知'} | 评分: ${m.vote_average ?? 'N/A'}</div>
+                    <div class="overview">${m.overview || '暂无简介'}</div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderCredits(data) {
+        const statusEl = document.getElementById('credits-status');
+        const innerEl = document.getElementById('credits-inner');
+        const crewEl = document.getElementById('crew-list');
+        const castEl = document.getElementById('cast-grid');
+        const msgEl = document.getElementById('credits-msg');
+        if (statusEl) statusEl.style.display = 'none';
+        if (innerEl) innerEl.style.display = 'block';
+        if (!data) {
+            crewEl.innerHTML = '';
+            castEl.innerHTML = '';
+            msgEl.innerText = '演职员信息暂不可用';
+            return;
+        }
+        msgEl.innerText = '';
+
+        const crew = data.crew || [];
+        if (crew.length === 0) {
+            crewEl.innerHTML = '<p class="text-muted small mb-0">暂无幕后信息</p>';
+        } else {
+            crewEl.innerHTML = crew.map(c => `
+                <div class="crew-line"><span class="crew-job">${escapeHtml(c.job)}</span>${escapeHtml(c.name)}</div>
+            `).join('');
+        }
+
+        const cast = data.cast || [];
+        castEl.innerHTML = '';
+        if (cast.length === 0) {
+            castEl.innerHTML = '<p class="text-muted small">暂无演员信息</p>';
+        } else {
+            cast.forEach(c => {
+                const face = c.profile_path ? TMDB_FACE_BASE + c.profile_path : 'https://via.placeholder.com/92x92?text=?';
+                const col = document.createElement('div');
+                col.className = 'col-4 col-sm-3 col-md-2 col-lg-1 cast-item';
+                col.innerHTML = `
+                    <img src="${face}" alt="${escapeHtml(c.name)}">
+                    <div class="cast-name">${escapeHtml(c.name)}</div>
+                    <div class="cast-role">${escapeHtml(c.character)}</div>
+                `;
+                castEl.appendChild(col);
+            });
+        }
+    }
+
+    function escapeHtml(s) {
+        if (!s) return '';
+        const div = document.createElement('div');
+        div.textContent = s;
+        return div.innerHTML;
+    }
+
+    function renderCards(list) {
+        const grid = document.getElementById('sim-grid');
+        grid.innerHTML = '';
+        if (!list || list.length === 0) { grid.innerHTML = '<p class="text-muted">暂无相似推荐</p>'; return; }
+        list.slice(0, 6).forEach(m => {
+            const poster = m.poster_path ? TMDB_IMAGE_BASE + m.poster_path : 'https://via.placeholder.com/500x750?text=No+Poster';
+            grid.innerHTML += `
+                <div class="col-md-2 col-sm-4 mb-3">
+                    <div class="card bg-dark text-white h-100" style="cursor:pointer" onclick="window.location.href='movie_detail.html?id=${m.id}'">
+                        <img src="${poster}" class="card-img-top" alt="${m.title || ''}">
+                        <div class="card-body p-2">
+                            <div style="font-size:0.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">${m.title || '未知片名'}</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    function updateStars(v) {
+        currentRating = v;
+        document.querySelectorAll('.star').forEach(st => {
+            const sv = Number(st.dataset.v);
+            st.classList.toggle('active', sv <= v);
+        });
+    }
+
+    async function loadPage() {
+        if (!movieId) {
+            document.getElementById('detail-box').innerHTML = '<p class="text-danger">缺少电影 id 参数</p>';
+            return;
+        }
+        const dRes = await fetch(`${API_BASE_URL}/api/movies/${movieId}`);
+        const dJson = await dRes.json();
+        if (dJson.code !== 200 || !dJson.data) {
+            document.getElementById('detail-box').innerHTML = '<p class="text-danger">电影不存在</p>';
+            return;
+        }
+        currentMovie = dJson.data;
+        renderDetail(currentMovie);
+
+        try {
+            const cRes = await fetch(`${API_BASE_URL}/api/movies/${movieId}/credits`);
+            const cText = await cRes.text();
+            let cJson;
+            try {
+                cJson = JSON.parse(cText);
+            } catch (e) {
+                throw new Error('服务器返回非 JSON，请确认后端已启动');
+            }
+            if (cJson.code === 200 && cJson.data) {
+                renderCredits(cJson.data);
+            } else {
+                document.getElementById('credits-status').style.display = 'none';
+                document.getElementById('credits-inner').style.display = 'block';
+                document.getElementById('crew-list').innerHTML = '';
+                document.getElementById('cast-grid').innerHTML = '';
+                document.getElementById('credits-msg').innerText =
+                    cJson.msg || '演职员加载失败（常见原因：未设置 TMDB_API_KEY 环境变量）';
+            }
+        } catch (e) {
+            document.getElementById('credits-status').innerText =
+                '演职员加载失败: ' + (e.message || String(e)) + ' — 请确认后端 http://127.0.0.1:5000 已启动';
+            document.getElementById('credits-inner').style.display = 'none';
+        }
+
+        const sRes = await fetch(`${API_BASE_URL}/api/recommend/content?title=${encodeURIComponent(currentMovie.title || '')}`);
+        const sJson = await sRes.json();
+        renderCards(sJson.data || []);
+    }
+
+    document.querySelectorAll('.star').forEach(st => {
+        st.addEventListener('click', () => updateStars(Number(st.dataset.v)));
+    });
+
+    document.getElementById('submit-rate').addEventListener('click', async () => {
+        const user = getUser();
+        const msg = document.getElementById('rate-msg');
+        if (!user || !user.id) { msg.innerText = '请先回首页登录'; msg.className = 'ms-2 text-warning'; return; }
+        if (!currentMovie || !currentMovie.id) { msg.innerText = '电影信息未加载'; msg.className = 'ms-2 text-danger'; return; }
+        if (currentRating < 1 || currentRating > 5) { msg.innerText = '请先选择星级'; msg.className = 'ms-2 text-warning'; return; }
+
+        const res = await fetch(`${API_BASE_URL}/api/user/rate`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ user_id: user.id, movie_id: currentMovie.id, rating: currentRating })
+        });
+        const data = await res.json();
+        if (data.code === 200) {
+            msg.innerText = '评分已保存';
+            msg.className = 'ms-2 text-success';
+        } else {
+            msg.innerText = data.msg || '评分失败';
+            msg.className = 'ms-2 text-danger';
+        }
+    });
+
+    loadPage();
+</script>
+</body>
+</html>

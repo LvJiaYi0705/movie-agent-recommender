@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>系统数据总控台</title>
+    <link href="https://cdn.staticfile.org/twitter-bootstrap/5.1.1/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <style>
+        body { background-color: #101014; color: #fff; padding-top: 20px; }
+        .stat-card { background-color: #1e1e24; border-radius: 10px; padding: 20px; text-align: center; border: 1px solid #333; }
+        .stat-number { font-size: 2.5rem; font-weight: bold; color: #00e5ff; margin-top: 10px; }
+        .echarts-box { width: 100%; height: 400px; background-color: #1e1e24; border-radius: 10px; margin-top: 20px; border: 1px solid #333; padding: 15px;}
+    </style>
+</head>
+<body>
+    <div class="container mb-5">
+        <h2 class="border-bottom border-info pb-3 mb-4 text-info">📊 推荐引擎运行监控</h2>
+        <div class="row">
+            <div class="col-md-12 mb-3">
+                <div class="stat-card">
+                    <h5>🎬 实时入库电影总数</h5>
+                    <div class="stat-number" id="movie-count">加载中...</div>
+                </div>
+            </div>
+        </div>
+        <div class="row">
+            <div class="col-lg-7"><div id="bar-chart" class="echarts-box"></div></div>
+            <div class="col-lg-5"><div id="pie-chart" class="echarts-box"></div></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://127.0.0.1:5000';
+        async function initDashboard() {
+            const response = await fetch(`${API_BASE_URL}/api/admin/stats`);
+            const result = await response.json();
+            if(result.code === 200) {
+                const data = result.data;
+                document.getElementById('movie-count').innerText = data.total_movies + " 部";
+
+                const barChart = echarts.init(document.getElementById('bar-chart'), 'dark');
+                barChart.setOption({
+                    backgroundColor: 'transparent',
+                    title: { text: '🏆 平台评分 TOP 5', left: 'center' },
+                    xAxis: { type: 'category', data: data.bar_chart.labels, axisLabel: { interval: 0, rotate: 15 } },
+                    yAxis: { type: 'value', min: 7 },
+                    series: [{ type: 'bar', data: data.bar_chart.values, itemStyle: { color: '#00e5ff' } }]
+                });
+
+                const pieChart = echarts.init(document.getElementById('pie-chart'), 'dark');
+                pieChart.setOption({
+                    backgroundColor: 'transparent',
+                    title: { text: '🍰 电影质量分布', left: 'center' },
+                    tooltip: { trigger: 'item' },
+                    series: [{ type: 'pie', radius: ['40%', '70%'], data: data.pie_chart }]
+                });
+            }
+        }
+        window.onload = initDashboard;
+    </script>
+</body>
+</html>
